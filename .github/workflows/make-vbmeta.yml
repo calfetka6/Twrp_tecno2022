@@ -1,0 +1,76 @@
+# Быстрая генерация vbmeta-disabled.img (AVB с отключённой проверкой) для KG5.
+#
+# Нужно, чтобы загрузчик принял модифицированный boot.img с TWRP. Занимает ~1 минуту
+# и не требует полной сборки. Используется готовый avbtool.py из
+# LineageOS/android_external_avb (в Android-11 tree avbtool ещё python2).
+name: "VBmeta (AVB off) · KG5"
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  make:
+    name: Генерация vbmeta
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Скачать avbtool и тестовый ключ
+        run: |
+          AVB_BRANCH="lineage-24.0"
+          curl -fsSL \
+            "https://raw.githubusercontent.com/LineageOS/android_external_avb/${AVB_BRANCH}/avbtool.py" \
+            -o avbtool.py
+          curl -fsSL \
+            "https://raw.githubusercontent.com/LineageOS/android_external_avb/${AVB_BRANCH}/test/data/testkey_rsa2048.pem" \
+            -o testkey_rsa2048.pem
+          chmod +x avbtool.py
+          python3 avbtool.py version
+
+      - name: Сгенерировать vbmeta (--flags 3)
+        run: |
+          python3 avbtool.py make_vbmeta_image \
+            --algorithm SHA256_RSA2048 \
+            --key testkey_rsa2048.pem \
+            --flags 3 \
+            --output vbmeta-disabled.img
+
+          python3 avbtool.py info_image --image vbmeta-disabled.img
+          sha256sum vbmeta-disabled.img > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Загрузить artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vbmeta-disabled
+          path: |
+            vbmeta-disabled.img
+            SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: vbmeta-kg5-${{ github.run_id }}
+          name: "vbmeta (AVB off) · Tecno Spark Go 2022 (KG5)"
+          body: |
+            Пустой `vbmeta` с флагами 3 (`--disable-verity --disable-verification`).
+
+            Прошивка (пример для стокового слота `a`):
+
+            ```bash
+            fastboot --disable-verity --disable-verification flash vbmeta_a vbmeta-disabled.img
+            fastboot --disable-verity --disable-verification flash vbmeta_b vbmeta-disabled.img
+            ```
+
+            Если после этого телефон не загружается — верните стоковый `vbmeta`
+            из бэкапа mtkclient.
+          files: |
+            vbmeta-disabled.img
+            SHA256SUMS.txt
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
