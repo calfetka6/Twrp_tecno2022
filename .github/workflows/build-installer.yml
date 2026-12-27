@@ -1,7 +1,8 @@
-# Сборка приложения-установщика TWRP (Windows .exe и Linux-бинарник).
+# Сборка приложения-установщика TWRP: Windows .exe и Linux-бинарники (x86_64 и arm64).
 #
 # Запуск: Actions -> "Installer build (Windows + Linux)" -> Run workflow.
 # По умолчанию публикуется Release с готовыми файлами.
+# arm64 собирается на нативном ARM-раннере (ubuntu-22.04-arm), без QEMU.
 name: "Installer build (Windows + Linux)"
 
 on:
@@ -93,6 +94,57 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  linux-arm64:
+    name: Linux arm64
+    needs: test
+    runs-on: ubuntu-22.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Зависимости
+        run: |
+          sudo apt-get update -o Acquire::Retries=3
+          sudo apt-get install -y python3 python3-tk python3-pip python3-dev file
+          python3 -m pip install --upgrade pip
+          python3 -m pip install "pyinstaller>=6.0"
+
+      - name: Сборка бинарника
+        run: |
+          python3 -m PyInstaller \
+            --onefile \
+            --name twrp-installer \
+            --paths installer \
+            --distpath installer/dist \
+            --workpath installer/build \
+            --specpath installer/build \
+            --clean --noconfirm \
+            installer/launcher.py
+
+      - name: Проверка бинарника
+        run: |
+          installer/dist/twrp-installer --version
+          installer/dist/twrp-installer --help > /dev/null
+          file installer/dist/twrp-installer
+          file installer/dist/twrp-installer | grep -q 'aarch64' || { echo "Это не arm64-бинарник"; exit 1; }
+
+      - name: Упаковка
+        run: |
+          cd installer/dist
+          mv twrp-installer twrp-installer-arm64
+          tar -czf twrp-installer-linux-arm64.tar.gz twrp-installer-arm64
+          ls -lh
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-linux-arm64
+          path: |
+            installer/dist/twrp-installer-arm64
+            installer/dist/twrp-installer-linux-arm64.tar.gz
+          if-no-files-found: error
+          retention-days: 30
+
   windows:
     name: Windows x64
     needs: test
@@ -139,7 +191,7 @@ jobs:
 
   release:
     name: Release
-    needs: [linux, windows]
+    needs: [linux, linux-arm64, windows]
     if: ${{ inputs.UPLOAD_RELEASE || startsWith(github.ref, 'refs/tags/installer-v') }}
     runs-on: ubuntu-22.04
     timeout-minutes: 15
@@ -156,14 +208,16 @@ jobs:
         run: |
           cd release
           ls -lh
-          sha256sum twrp-installer twrp-installer-linux-x86_64.tar.gz twrp-installer.exe > SHA256SUMS.txt
+          sha256sum twrp-installer twrp-installer-linux-x86_64.tar.gz \
+            twrp-installer-arm64 twrp-installer-linux-arm64.tar.gz \
+            twrp-installer.exe > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('installer-{0}', github.run_id) }}
-          name: "TWRP Installer · Windows + Linux"
+          name: "TWRP Installer · Windows + Linux (x86_64 + arm64)"
           make_latest: "false"
           body: |
             ## Приложение-установщик TWRP для TECNO KG5 (Spark Go 2022)
@@ -175,11 +229,14 @@ jobs:
             - `twrp-installer.exe` — Windows 10/11 x64 (запуск двойным щелчком, GUI);
             - `twrp-installer` — Linux x86_64 (Ubuntu 22.04+, Debian 12+, Fedora 36+);
             - `twrp-installer-linux-x86_64.tar.gz` — то же в архиве;
+            - `twrp-installer-arm64` — Linux arm64 / aarch64 (Raspberry Pi, ARM-серверы, Ubuntu/Debian arm64);
+            - `twrp-installer-linux-arm64.tar.gz` — то же в архиве;
             - `SHA256SUMS.txt` — контрольные суммы.
 
             ### Запуск
             - Windows: `twrp-installer.exe` (GUI) или `twrp-installer.exe doctor` (CLI);
-            - Linux: `chmod +x twrp-installer && ./twrp-installer`.
+            - Linux x86_64: `chmod +x twrp-installer && ./twrp-installer`;
+            - Linux arm64: `chmod +x twrp-installer-arm64 && ./twrp-installer-arm64`.
 
             Полная инструкция — `docs/INSTALLER.md` в репозитории.
           files: release/*
