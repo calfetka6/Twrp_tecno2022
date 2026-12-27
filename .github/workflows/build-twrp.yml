@@ -241,14 +241,24 @@ jobs:
 
           # Дополнительно: пустой vbmeta с отключённой проверкой AVB (--flags 3).
           # Нужен, чтобы загрузчик принял модифицированный boot.img.
-          # Безопаснее использовать vbmeta, снятый со своего устройства, но этот
-          # файл годится как запасной вариант.
-          AVBTOOL="$(find external/avb -maxdepth 1 -name avbtool | head -n 1)"
-          if [ -n "$AVBTOOL" ]; then
-            python3 "$AVBTOOL" make_vbmeta_image --flags 3 \
-              --output "$DEST/vbmeta-disabled.img" \
-              && echo "vbmeta-disabled.img создан" \
-              || echo "::warning::avbtool не смог создать vbmeta-disabled.img"
+          # avbtool из Android-11 tree — python2 (на раннере его нет), поэтому берём
+          # актуальный avbtool.py из готового репозитория LineageOS/android_external_avb.
+          AVBTOOL_URL="https://raw.githubusercontent.com/LineageOS/android_external_avb/lineage-24.0/avbtool.py"
+          AVBKEY_URL="https://raw.githubusercontent.com/LineageOS/android_external_avb/lineage-24.0/test/data/testkey_rsa2048.pem"
+
+          if curl -fsSL "$AVBTOOL_URL" -o "$RUNNER_TEMP/avbtool.py" \
+             && curl -fsSL "$AVBKEY_URL" -o "$RUNNER_TEMP/avbtool-key.pem"; then
+            if python3 "$RUNNER_TEMP/avbtool.py" make_vbmeta_image \
+                 --algorithm SHA256_RSA2048 \
+                 --key "$RUNNER_TEMP/avbtool-key.pem" \
+                 --flags 3 \
+                 --output "$DEST/vbmeta-disabled.img"; then
+              echo "vbmeta-disabled.img создан"
+            else
+              echo "::warning::не удалось создать vbmeta-disabled.img"
+            fi
+          else
+            echo "::warning::не удалось скачать avbtool — vbmeta-disabled.img не создан"
           fi
 
           cd "$DEST"

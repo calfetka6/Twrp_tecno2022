@@ -104,9 +104,21 @@ python mtk.py rl stock_dump
 
 ## 3. Отключение проверки AVB
 
-Прошейте `vbmeta` с флагами отключения. Файл `vbmeta-disabled.img` лежит рядом с образом
-(в Release/Artifacts). Можно вместо него использовать `vbmeta_a.img`/`vbmeta_b.img`
-из своего бэкапа — они тоже подойдут с этими флагами.
+Прошейте `vbmeta` с флагами отключения. Файл `vbmeta-disabled.img`:
+
+* лежит в Release полной сборки TWRP (рядом с `boot.img`);
+* либо берётся из Release отдельного workflow **«VBmeta (AVB off) · KG5»** (1 минута);
+* либо генерируется локально:
+
+  ```bash
+  curl -fsSLO https://raw.githubusercontent.com/LineageOS/android_external_avb/lineage-24.0/avbtool.py
+  curl -fsSL https://raw.githubusercontent.com/LineageOS/android_external_avb/lineage-24.0/test/data/testkey_rsa2048.pem -o testkey.pem
+  python3 avbtool.py make_vbmeta_image --algorithm SHA256_RSA2048 \
+      --key testkey.pem --flags 3 --output vbmeta-disabled.img
+  ```
+
+Можно вместо него использовать `vbmeta_a.img`/`vbmeta_b.img` из своего бэкапа — они
+тоже подойдут с этими флагами.
 
 ```bash
 fastboot --disable-verity --disable-verification flash vbmeta_a vbmeta-disabled.img

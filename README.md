@@ -37,6 +37,9 @@
 2. подкладывает **готовое проверенное дерево устройства KG5** — [`AradhayPlayChannel/twrp_tenma_v2_6761`](https://github.com/AradhayPlayChannel/twrp_tenma_v2_6761) (prebuilt kernel + DTB, recovery blobs, fstab, decrypt `/data`, MTP, touch);
 3. собирает `bootimage` и публикует `boot.img`, `vbmeta-disabled.img` и `SHA256SUMS.txt` в Release и в Artifacts.
 
+Отдельный быстрый workflow **«VBmeta (AVB off) · KG5»** (~1 минута) генерирует только
+`vbmeta-disabled.img` — если нужен лишь этот файл, полную сборку ждать не обязательно.
+
 Ссылки на источники и альтернативные готовые билдеры — в конце документа.
 
 ---
@@ -109,7 +112,10 @@ fastboot reboot
 * модифицированный `boot` загрузчик примет только с отключённой проверкой AVB;
 * `vbmeta-disabled.img` — пустой vbmeta с флагами отключения проверки (штатный способ
   для MTK). Если после него телефон не загружается — верните стоковый vbmeta из бэкапа
-  через mtkclient или прошейте его с теми же флагами.
+  через mtkclient или прошейте его с теми же флагами;
+* взять `vbmeta-disabled.img` можно из Release полной сборки, из отдельного workflow
+  **«VBmeta (AVB off) · KG5»** (1 минута) или сгенерировать самому командой из
+  [docs/FLASHING.md](docs/FLASHING.md#3-отключение-проверки-avb).
 
 ---
 
@@ -161,6 +167,7 @@ workflow подхватит локальную копию. Но учтите: а
 | [`AradhayPlayChannel/twrp_tenma_v2_6761`](https://github.com/AradhayPlayChannel/twrp_tenma_v2_6761) | актуальное готовое дерево KG5 (используется здесь) |
 | [`AradhayPlayChannel/twrp_device_tree_tenma`](https://github.com/AradhayPlayChannel/twrp_device_tree_tenma) | первая стабильная версия дерева + свой workflow-билдер |
 | [`twrpdtgen/twrpdtgen`](https://github.com/twrpdtgen/twrpdtgen) | генератор TWRP-дерева из stock `boot.img`/`recovery.img` |
+| [`LineageOS/android_external_avb`](https://github.com/LineageOS/android_external_avb) | `avbtool.py` (python3) + тестовые ключи для `vbmeta` |
 | [`azwhikaru/Action-TWRP-Builder`](https://github.com/azwhikaru/Action-TWRP-Builder) | универсальный GitHub Actions билдер TWRP (если нужен другой движок) |
 | [`dextterblog/Twrp-builder`](https://github.com/dextterblog/Twrp-builder) | ещё один actions-билдер (использовался для KG5j) |
 
@@ -171,6 +178,7 @@ workflow подхватит локальную копию. Но учтите: а
 ```
 .github/workflows/
   build-twrp.yml       # основная сборка TWRP для KG5
+  make-vbmeta.yml      # быстрая генерация vbmeta-disabled.img (AVB off)
   twrpdtgen.yml        # генерация дерева из стокового образа
 docs/
   FLASHING.md          # прошивка, слоты A/B, AVB, восстановление
