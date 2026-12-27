@@ -94,9 +94,10 @@
 
 * **GUI + CLI**, только стандартная библиотека Python (Tkinter, urllib, subprocess);
 * готовые файлы — в Release с тегом `installer-…` (собираются workflow
-  **«Installer build (Windows + Linux)»**): `twrp-installer.exe` для Windows и
-  `twrp-installer` для Linux — актуальная сборка
-  **[installer-52154619800](https://github.com/calfetka6/Twrp_tecno2022/releases/tag/installer-52154619800)**;
+  **«Installer build (Windows + Linux)»**): `twrp-installer.exe` для Windows,
+  `twrp-installer` для Linux x86_64 и `twrp-installer-arm64` для Linux arm64 —
+  актуальная сборка
+  **[installer-52158704861](https://github.com/calfetka6/Twrp_tecno2022/releases/tag/installer-52158704861)**;
 * если `adb`/`fastboot` не установлены, приложение может скачать официальные platform-tools.
 
 Подробная инструкция: **[docs/INSTALLER.md](docs/INSTALLER.md)**.
