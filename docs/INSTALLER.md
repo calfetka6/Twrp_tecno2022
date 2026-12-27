@@ -21,12 +21,18 @@
 ## Где взять
 
 Готовые файлы собираются workflow **«Installer build (Windows + Linux)»** и лежат в
-Release с тегом `installer-…`:
+Release с тегом `installer-…`. Актуальная сборка — **`installer-52154619800`**
+([страница релиза](https://github.com/calfetka6/Twrp_tecno2022/releases/tag/installer-52154619800)):
 
-- `twrp-installer.exe` — Windows 10/11 x64;
-- `twrp-installer` — Linux x86_64;
-- `twrp-installer-linux-x86_64.tar.gz` — то же в архиве;
-- `SHA256SUMS.txt` — контрольные суммы.
+| файл | размер | для чего |
+| --- | --- | --- |
+| `twrp-installer.exe` | 12.2 МБ | Windows 10/11 x64, запуск двойным щелчком |
+| `twrp-installer` | 11.5 МБ | Linux x86_64 (`chmod +x` перед запуском) |
+| `twrp-installer-linux-x86_64.tar.gz` | 11.4 МБ | то же в архиве |
+| `SHA256SUMS.txt` | 267 Б | контрольные суммы всех файлов |
+
+Проверка суммы: `sha256sum -c SHA256SUMS.txt` (Linux) или
+`Get-FileHash .\twrp-installer.exe -Algorithm SHA256` (Windows).
 
 Собрать самому: **Actions → Installer build (Windows + Linux) → Run workflow**
 (включённый `UPLOAD_RELEASE` публикует файлы в Release).
