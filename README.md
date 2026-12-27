@@ -86,6 +86,20 @@
 использует **локальную** копию вместо клонирования — удобно, когда нужно поправить
 яркость, offsets или подменить kernel/DTB под свою прошивку.
 
+## Приложение-установщик (Windows и Linux)
+
+Есть готовое приложение, которое делает всё автоматически: находит телефон, скачивает
+образ, снимает бэкап `boot`/`vbmeta`, отключает AVB, прошивает TWRP в неактивный слот и
+умеет возвращать сток одной командой.
+
+* **GUI + CLI**, только стандартная библиотека Python (Tkinter, urllib, subprocess);
+* готовые файлы — в Release с тегом `installer-…` (собираются workflow
+  **«Installer build (Windows + Linux)»**): `twrp-installer.exe` для Windows и
+  `twrp-installer` для Linux;
+* если `adb`/`fastboot` не установлены, приложение может скачать официальные platform-tools.
+
+Подробная инструкция: **[docs/INSTALLER.md](docs/INSTALLER.md)**.
+
 ---
 
 ## Прошивка (кратко)
@@ -184,10 +198,16 @@ workflow подхватит локальную копию. Но учтите: а
 ```
 .github/workflows/
   build-twrp.yml       # основная сборка TWRP для KG5
+  build-installer.yml  # сборка приложения для Windows и Linux (PyInstaller)
   make-vbmeta.yml      # быстрая генерация vbmeta-disabled.img (AVB off)
   twrpdtgen.yml        # генерация дерева из стокового образа
+installer/             # приложение-установщик (GUI + CLI)
+  launcher.py
+  twrpinstaller/       # код приложения
+  tests/               # unit-тесты
 docs/
   FLASHING.md          # прошивка, слоты A/B, AVB, восстановление
+  INSTALLER.md         # приложение-установщик: GUI, CLI, сборка
 README.md
 ```
 
