@@ -1,4 +1,4 @@
-# Приложение-установщик TWRP (Windows и Linux)
+# Приложение-установщик TWRP (Windows, Linux x86_64 и arm64)
 
 `twrp-installer` — небольшое приложение, которое делает всё «в один клик»:
 
@@ -21,15 +21,20 @@
 ## Где взять
 
 Готовые файлы собираются workflow **«Installer build (Windows + Linux)»** и лежат в
-Release с тегом `installer-…`. Актуальная сборка — **`installer-52154619800`**
-([страница релиза](https://github.com/calfetka6/Twrp_tecno2022/releases/tag/installer-52154619800)):
+Release с тегом `installer-…`. Актуальная сборка — **`installer-52158704861`**
+([страница релиза](https://github.com/calfetka6/Twrp_tecno2022/releases/tag/installer-52158704861)):
 
 | файл | размер | для чего |
 | --- | --- | --- |
 | `twrp-installer.exe` | 12.2 МБ | Windows 10/11 x64, запуск двойным щелчком |
 | `twrp-installer` | 11.5 МБ | Linux x86_64 (`chmod +x` перед запуском) |
 | `twrp-installer-linux-x86_64.tar.gz` | 11.4 МБ | то же в архиве |
-| `SHA256SUMS.txt` | 267 Б | контрольные суммы всех файлов |
+| `twrp-installer-arm64` | 11.3 МБ | Linux arm64 / aarch64 (`chmod +x` перед запуском) |
+| `twrp-installer-linux-arm64.tar.gz` | 11.2 МБ | то же в архиве |
+| `SHA256SUMS.txt` | 454 Б | контрольные суммы всех файлов |
+
+`uname -m` подскажет, какой файл нужен: `x86_64` → `twrp-installer`,
+`aarch64`/`arm64` → `twrp-installer-arm64`.
 
 Проверка суммы: `sha256sum -c SHA256SUMS.txt` (Linux) или
 `Get-FileHash .\twrp-installer.exe -Algorithm SHA256` (Windows).
@@ -43,7 +48,7 @@ Release с тегом `installer-…`. Актуальная сборка — **`
 
 | | |
 | --- | --- |
-| ОС | Windows 10/11 x64; Linux x86_64 (Ubuntu 22.04+, Debian 12+, Fedora 36+) |
+| ОС | Windows 10/11 x64; Linux x86_64 и arm64 (Ubuntu 22.04+, Debian 12+, Fedora 36+, Raspberry Pi OS 64-bit) |
 | Телефон | TECNO KG5 (Spark Go 2022), разблокированный загрузчик |
 | Кабель | исправный USB, желательно USB 2.0 |
 | adb/fastboot | приложение найдёт их в `PATH`, рядом с собой или в своём каталоге; при отсутствии — скачает официальные platform-tools |
@@ -56,7 +61,8 @@ Linux: чтобы `adb` видел телефон без `sudo`, добавьт�
 
 ## Быстрый старт (GUI)
 
-1. Запустите `twrp-installer.exe` (Windows) или `./twrp-installer` (Linux).
+1. Запустите `twrp-installer.exe` (Windows), `./twrp-installer` (Linux x86_64)
+   или `./twrp-installer-arm64` (Linux arm64).
 2. Подключите телефон, включите «Отладка по USB».
 3. В блоке **Устройство** нажмите **«Проверить»**:
    * «Android: …» — нажмите **«В fastboot»**, приложение перезагрузит телефон в загрузчик;
@@ -155,9 +161,12 @@ python mtk.py rl stock_dump
 
 **Windows SmartScreen** ругается на неподписанный exe — «Подробнее» → «Выполнить всё равно».
 
-**Linux: `error while loading shared libraries` / старая glibc.** Бинарник собран на
-Ubuntu 22.04 (glibc 2.35). На более старых системах запускайте из исходников
-(см. ниже) или обновите дистрибутив.
+**Linux: `error while loading shared libraries` / старая glibc.** Оба бинарника собраны
+на Ubuntu 22.04 (glibc 2.35) — x86_64 и arm64. На более старых системах запускайте
+из исходников (см. ниже) или обновите дистрибутив.
+
+**`Exec format error` на arm64.** Запущен x86_64-файл: возьмите `twrp-installer-arm64`
+(проверка — `file ./twrp-installer-arm64` должен показать `ARM aarch64`).
 
 **Телефон не виден.** Проверьте кабель/порт, драйверы (Windows: MediaTek/Google USB driver),
 что включена отладка и подтверждён запрос на телефоне. Для Linux — udev-правила.
