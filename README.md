@@ -1,1 +1,189 @@
-# Twrp_tecno2022
+# TWRP для Tecno Spark Go 2022 (TECNO KG5)
+
+Сборка TWRP через **GitHub Actions** на готовых проектах: запускаете workflow, через
+~30–60 минут забираете `boot.img` из Release/Artifacts. Ничего не нужно собирать локально.
+
+> ⚠️ Всё, что вы делаете с загрузчиком и разделами, — на ваш риск. Разблокировка
+> загрузчика стирает данные, а неверная прошивка может превратить телефон в кирпич.
+> Сначала прочитайте [инструкцию по прошивке](docs/FLASHING.md) и **сделайте бэкап**
+> стоковых `boot` и `vbmeta` через mtkclient.
+
+---
+
+## Что это за устройство
+
+| Параметр | Значение |
+| --- | --- |
+| Модель | TECNO KG5 / KG5h — **Spark Go 2022** |
+| Платформа | MediaTek MT6761 (Helio A20), 4×Cortex-A53, PowerVR GE8300 |
+| Android | 11 (Go edition), HiOS 7.6, ядро 4.19.127 |
+| Экран | 720×1600, тач NVT |
+| Разметка | **A/B + Virtual A/B**, dynamic partitions (`super`) |
+| Recovery | отдельного раздела **нет** — recovery «внутри» `boot` (recovery-as-boot) |
+| Шифрование | FBE v2 + metadata encryption |
+
+Образ собран под ветку Android 11 (`twrp-11`), собирается как `boot.img`.
+
+> Это дерево/образ **только для KG5 (Spark Go 2022)**. Для `KG5j` (Spark 8C) и других
+> моделей Tecno оно не подходит.
+
+---
+
+## Как это устроено
+
+В репозитории нет исходников Android — только workflow, который на runner'е GitHub:
+
+1. клонирует **готовый minimal-manifest TWRP** — [`minimal-manifest-twrp/platform_manifest_twrp_aosp`](https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp), ветка `twrp-11` (это и есть «builder»);
+2. подкладывает **готовое проверенное дерево устройства KG5** — [`AradhayPlayChannel/twrp_tenma_v2_6761`](https://github.com/AradhayPlayChannel/twrp_tenma_v2_6761) (prebuilt kernel + DTB, recovery blobs, fstab, decrypt `/data`, MTP, touch);
+3. собирает `bootimage` и публикует `boot.img`, `vbmeta-disabled.img` и `SHA256SUMS.txt` в Release и в Artifacts.
+
+Ссылки на источники и альтернативные готовые билдеры — в конце документа.
+
+---
+
+## Быстрый старт
+
+1. Убедитесь, что эти файлы есть в ветке `main` (workflow должен лежать в основной ветке).
+2. Откройте репозиторий на GitHub → вкладка **Actions**.
+3. Слева выберите **«TWRP: Tecno Spark Go 2022 (KG5)»** → **Run workflow** → **Run workflow**.
+   Параметры по умолчанию уже правильные — менять ничего не нужно.
+4. Дождитесь окончания (первый раз ~30–60 минут: `repo sync` + сборка).
+5. Готовый образ:
+   * **Releases** — тег вида `twrp-kg5-<run_id>`, файл `twrp-kg5-boot.img`;
+   * либо **Artifacts** внизу страницы запуска (`twrp-kg5-<номер>`).
+6. Прошейте по инструкции: **[docs/FLASHING.md](docs/FLASHING.md)**.
+
+> Репозиторий сейчас **приватный**: запуск workflow в приватном репозитории тратит минуты
+> GitHub Actions (бесплатный лимит — 2000 минут/месяц, одна сборка ~30–60 минут).
+> Если сделать репозиторий публичным, минуты не расходуются.
+
+### Параметры запуска
+
+Все параметры необязательно трогать — значения по умолчанию рабочие.
+
+| Input | По умолчанию | Зачем |
+| --- | --- | --- |
+| `MANIFEST_URL` | `.../platform_manifest_twrp_aosp` | готовый манифест TWRP |
+| `MANIFEST_BRANCH` | `twrp-11` | ветка = Android 11 tree (как в стоке) |
+| `DEVICE_TREE_URL` | `.../twrp_tenma_v2_6761` | готовое дерево устройства |
+| `DEVICE_TREE_BRANCH` | `main` | ветка дерева |
+| `DEVICE_PATH` | `device/tecno/kg5` | куда его положить в исходниках |
+| `DEVICE_NAME` | `kg5` | имя продукта (`out/target/product/kg5`) |
+| `MAKEFILE_NAME` | `twrp_kg5` | lunch-цель |
+| `BUILD_TARGET` | `boot` | `boot` → `boot.img` (для KG5 нужен именно boot) |
+| `UPLOAD_RELEASE` | `true` | публиковать Release с образом |
+
+Если положить дерево в сам репозиторий в папку `device/tecno/kg5`, workflow
+использует **локальную** копию вместо клонирования — удобно, когда нужно поправить
+яркость, offsets или подменить kernel/DTB под свою прошивку.
+
+---
+
+## Прошивка (кратко)
+
+Подробно, с бэкапом и восстановлением после «кирпича»: **[docs/FLASHING.md](docs/FLASHING.md)**.
+
+```bash
+# 0) Бэкап стоковых boot/vbmeta через mtkclient — обязательно!
+# 1) Отключить проверку AVB
+fastboot --disable-verity --disable-verification flash vbmeta_a vbmeta-disabled.img
+fastboot --disable-verity --disable-verification flash vbmeta_b vbmeta-disabled.img
+
+# 2) Узнать активный слот
+fastboot getvar current-slot          # например: a
+
+# 3) Прошить TWRP в НЕАКТИВНЫЙ слот (a → boot_b)
+fastboot flash boot_b twrp-kg5-boot.img
+fastboot --set-active=b
+fastboot reboot recovery              # или: adb reboot recovery
+
+# 4) После работы вернуть стоковый слот
+fastboot --set-active=a
+fastboot reboot
+```
+
+Главное:
+
+* recovery-раздела нет — образ ставится в `boot`, поэтому **не прошивайте оба слота**;
+  один слот остаётся стоковым «аварийным»;
+* модифицированный `boot` загрузчик примет только с отключённой проверкой AVB;
+* `vbmeta-disabled.img` — пустой vbmeta с флагами отключения проверки (штатный способ
+  для MTK). Если после него телефон не загружается — верните стоковый vbmeta из бэкапа
+  через mtkclient или прошейте его с теми же флагами.
+
+---
+
+## Что работает (по данным дерева устройства)
+
+Проверено авторами дерева на KG5:
+
+* ✔ корректный размер экрана, тач, яркость, скриншоты;
+* ✔ backup/restore на внутреннюю память, microSD и USB-OTG;
+* ✔ ADB, MTP, sideload `update.zip`, USB mass storage;
+* ✔ расшифровка `/data` (FBE v2 + metadata), шифрованные бэкапы;
+* ✔ ext4/F2FS/exFAT, разметка SD, переключение слотов A/B;
+* ✔ battery/temperature, reboot to bootloader/recovery, poweroff;
+* ✖ «Reboot to system» из меню TWRP не работает — возвращайтесь в систему через
+  переключение слота (`fastboot --set-active=a`), как в инструкции.
+
+Известные мелочи:
+
+* ошибка монтирования хранилища — переключите файловую систему на ext4 и обратно на f2fs
+  (Wipe → Advanced Wipe → Repair or Change File System);
+* образ собран с kernel/DTB из стоковой прошивки 2023 года. Если на вашей версии
+  прошивки не работает тач/экран — подложите kernel и DTB из своего стокового `boot.img`
+  в `prebuilt/` дерева и пересоберите.
+
+---
+
+## Генерация дерева из своей прошивки
+
+Если у вас другой регион/версия KG5, пригодится второй workflow
+**«TWRP device tree generator (twrpdtgen)»**:
+
+1. Actions → **TWRP device tree generator (twrpdtgen)** → Run workflow;
+2. `IMAGE_URL` — прямая ссылка на стоковый `boot.img` (для A/B-устройств нужен именно
+   `boot.img`, не `recovery.img`);
+3. на выходе zip с деревом (`output/<производитель>/<codename>`).
+
+Дерево можно положить в `device/tecno/kg5` этого репозитория и запустить основную сборку —
+workflow подхватит локальную копию. Но учтите: автоматически сгенерированное дерево почти
+всегда требует ручной доводки (fstab, decrypt, touch, яркость), поэтому по умолчанию
+используется уже проверенное готовое дерево.
+
+---
+
+## Готовые репозитории, которые используются/пригодятся
+
+| Репозиторий | Что это |
+| --- | --- |
+| [`minimal-manifest-twrp/platform_manifest_twrp_aosp`](https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp) | минимальный манифест TWRP (ветки `twrp-11`, `twrp-12.1`, …) |
+| [`AradhayPlayChannel/twrp_tenma_v2_6761`](https://github.com/AradhayPlayChannel/twrp_tenma_v2_6761) | актуальное готовое дерево KG5 (используется здесь) |
+| [`AradhayPlayChannel/twrp_device_tree_tenma`](https://github.com/AradhayPlayChannel/twrp_device_tree_tenma) | первая стабильная версия дерева + свой workflow-билдер |
+| [`twrpdtgen/twrpdtgen`](https://github.com/twrpdtgen/twrpdtgen) | генератор TWRP-дерева из stock `boot.img`/`recovery.img` |
+| [`azwhikaru/Action-TWRP-Builder`](https://github.com/azwhikaru/Action-TWRP-Builder) | универсальный GitHub Actions билдер TWRP (если нужен другой движок) |
+| [`dextterblog/Twrp-builder`](https://github.com/dextterblog/Twrp-builder) | ещё один actions-билдер (использовался для KG5j) |
+
+---
+
+## Структура репозитория
+
+```
+.github/workflows/
+  build-twrp.yml       # основная сборка TWRP для KG5
+  twrpdtgen.yml        # генерация дерева из стокового образа
+docs/
+  FLASHING.md          # прошивка, слоты A/B, AVB, восстановление
+README.md
+```
+
+---
+
+## Благодарности и лицензии
+
+* TWRP — [Team Win Recovery Project](https://twrp.me/) (GPL).
+* Дерево устройства KG5 — [AradhayPlayChannel](https://github.com/AradhayPlayChannel/twrp_tenma_v2_6761) (GPL-3.0).
+* Минимальный манифест — minimal-manifest-twrp (Apache-2.0/GPL, как в AOSP).
+* `slimhub_actions`, `setup-java`, `upload-artifact`, `action-gh-release` — соответствующие авторы.
+
+Workflow и документация в этом репозитории — просто обвязка над этими проектами.
