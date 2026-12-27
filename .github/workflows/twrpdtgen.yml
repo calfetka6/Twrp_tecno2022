@@ -1,0 +1,93 @@
+# Генерация TWRP-дерева устройства из стокового boot.img / recovery.img.
+#
+# Нужно, если у вас другая версия прошивки KG5 (или другой регион): скармливаете
+# workflow стоковый boot.img — на выходе готовое дерево устройства, которое можно
+# подставить в основной билд (inputs DEVICE_TREE_URL / локальная папка device/tecno/kg5).
+#
+# Используется готовый генератор: https://github.com/twrpdtgen/twrpdtgen
+name: "TWRP device tree generator (twrpdtgen)"
+
+on:
+  workflow_dispatch:
+    inputs:
+      IMAGE_URL:
+        description: "Прямая ссылка на стоковый boot.img (для A/B) или recovery.img"
+        required: true
+        type: string
+      DEVICE_ALIAS:
+        description: "Метка для артефакта (например kg5)"
+        required: true
+        type: string
+        default: "kg5"
+      UPLOAD_RELEASE:
+        description: "Опубликовать GitHub Release с деревом"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  generate:
+    name: Генерация дерева
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout репозитория
+        uses: actions/checkout@v4
+
+      - name: Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Зависимости
+        run: |
+          sudo apt-get update -o Acquire::Retries=3
+          sudo apt-get install -y cpio file zip
+          python -m pip install --upgrade pip
+          pip install twrpdtgen
+
+      - name: Скачать образ
+        run: |
+          mkdir -p input
+          curl -L --fail --retry 3 --retry-delay 5 \
+            -o input/stock.img "${{ inputs.IMAGE_URL }}"
+          ls -lh input/stock.img
+          file input/stock.img
+
+      - name: Сгенерировать дерево
+        run: |
+          python -m twrpdtgen input/stock.img
+          echo "--- результат ---"
+          find output -maxdepth 3 -type f | head -n 80
+
+      - name: Упаковать
+        run: |
+          ARCHIVE="device-tree-${{ inputs.DEVICE_ALIAS }}.zip"
+          zip -r "$ARCHIVE" output
+          ls -lh "$ARCHIVE"
+          echo "ARCHIVE=$ARCHIVE" >> "$GITHUB_ENV"
+
+      - name: Загрузить artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: device-tree-${{ inputs.DEVICE_ALIAS }}
+          path: device-tree-*.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: GitHub Release
+        if: ${{ inputs.UPLOAD_RELEASE }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: device-tree-${{ github.run_id }}
+          name: "Device tree · ${{ inputs.DEVICE_ALIAS }} · ${{ github.run_number }}"
+          body: |
+            Дерево устройства, сгенерированное twrpdtgen из образа:
+            `${{ inputs.IMAGE_URL }}`
+          files: device-tree-*.zip
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

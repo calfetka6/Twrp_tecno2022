@@ -1,0 +1,306 @@
+# TWRP recovery для Tecno Spark Go 2022 (TECNO KG5, MT6761, Android 11).
+#
+# Сборка целиком на готовых проектах:
+#   * minimal-manifest-twrp/platform_manifest_twrp_aosp (ветка twrp-11) — минимальный
+#     Android 11 tree с исходниками TWRP (готовый "builder");
+#   * AradhayPlayChannel/twrp_tenma_v2_6761 — проверенное дерево устройства KG5
+#     (prebuilt kernel + DTB, recovery blobs, fstab, decrypt /data);
+#   * GitHub Actions + softprops/action-gh-release — сборка и публикация образа.
+#
+# Запуск: вкладка Actions -> "TWRP: Tecno Spark Go 2022 (KG5)" -> Run workflow.
+name: "TWRP: Tecno Spark Go 2022 (KG5)"
+
+on:
+  workflow_dispatch:
+    inputs:
+      MANIFEST_URL:
+        description: "Манифест TWRP (готовый builder)"
+        required: true
+        type: string
+        default: "https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp"
+
+      MANIFEST_BRANCH:
+        description: "Ветка манифеста"
+        required: true
+        type: string
+        default: "twrp-11"
+
+      DEVICE_TREE_URL:
+        description: "Готовое дерево устройства (git URL)"
+        required: true
+        type: string
+        default: "https://github.com/AradhayPlayChannel/twrp_tenma_v2_6761"
+
+      DEVICE_TREE_BRANCH:
+        description: "Ветка дерева устройства"
+        required: true
+        type: string
+        default: "main"
+
+      DEVICE_PATH:
+        description: "Путь для дерева внутри исходников"
+        required: true
+        type: string
+        default: "device/tecno/kg5"
+
+      DEVICE_NAME:
+        description: "Имя устройства (папка out/target/product/<name>)"
+        required: true
+        type: string
+        default: "kg5"
+
+      MAKEFILE_NAME:
+        description: "Lunch-цель"
+        required: true
+        type: string
+        default: "twrp_kg5"
+
+      BUILD_TARGET:
+        description: "Что собирать (boot => boot.img)"
+        required: true
+        type: choice
+        options:
+          - boot
+          - recovery
+        default: "boot"
+
+      UPLOAD_RELEASE:
+        description: "Опубликовать GitHub Release с образом"
+        required: false
+        type: boolean
+        default: true
+
+# Даём токену право создавать Release с готовым образом
+permissions:
+  contents: write
+
+concurrency:
+  group: twrp-kg5-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Сборка TWRP
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Параметры запуска
+        run: |
+          {
+            echo "## TWRP для TECNO KG5"
+            echo ""
+            echo "| Параметр | Значение |"
+            echo "| --- | --- |"
+            echo "| Манифест | \`${{ inputs.MANIFEST_URL }}\` @ \`${{ inputs.MANIFEST_BRANCH }}\` |"
+            echo "| Дерево устройства | \`${{ inputs.DEVICE_TREE_URL }}\` @ \`${{ inputs.DEVICE_TREE_BRANCH }}\` |"
+            echo "| Путь дерева | \`${{ inputs.DEVICE_PATH }}\` |"
+            echo "| Устройство | \`${{ inputs.DEVICE_NAME }}\` |"
+            echo "| Lunch | \`${{ inputs.MAKEFILE_NAME }}\` |"
+            echo "| Цель | \`${{ inputs.BUILD_TARGET }}image\` |"
+            echo "| Release | \`${{ inputs.UPLOAD_RELEASE }}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Checkout репозитория
+        uses: actions/checkout@v4
+
+      - name: Освободить место на раннере
+        uses: rokibhasansagar/slimhub_actions@main
+
+      - name: Зависимости сборки
+        run: |
+          sudo apt-get update -o Acquire::Retries=3
+          sudo apt-get install -y -o Acquire::Retries=3 \
+            gperf \
+            gcc-multilib \
+            g++-multilib \
+            libc6-dev \
+            lib32z1-dev \
+            lib32readline-dev \
+            libncurses-dev \
+            x11proto-core-dev \
+            libx11-dev \
+            libgl1-mesa-dev \
+            libxml2-utils \
+            xsltproc \
+            bc \
+            ccache \
+            liblz4-tool \
+            libxml2 \
+            lzop \
+            pngcrush \
+            schedtool \
+            squashfs-tools \
+            imagemagick \
+            libbz2-dev \
+            lzma \
+            ncftp \
+            qemu-user-static \
+            python3 \
+            python-is-python3 \
+            unzip \
+            zip \
+            git \
+            curl \
+            flex \
+            bison \
+            rsync \
+            tree
+
+      - name: Java 8 (нужен для AOSP 11)
+        uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: "8"
+
+      - name: Установить repo
+        run: |
+          mkdir -p "$HOME/bin"
+          curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o "$HOME/bin/repo"
+          chmod +x "$HOME/bin/repo"
+          sudo ln -sf "$HOME/bin/repo" /usr/local/bin/repo
+          repo --version | head -n 3 || true
+
+      - name: repo init
+        id: workspace
+        run: |
+          git config --global user.name "TWRP Builder"
+          git config --global user.email "twrp-builder@users.noreply.github.com"
+          git config --global color.ui false
+
+          mkdir -p workspace
+          cd workspace
+
+          repo init --depth=1 \
+            -u "${{ inputs.MANIFEST_URL }}" \
+            -b "${{ inputs.MANIFEST_BRANCH }}"
+
+          echo "workspace=$(pwd)" >> "$GITHUB_OUTPUT"
+
+      - name: repo sync
+        working-directory: ${{ steps.workspace.outputs.workspace }}
+        run: |
+          repo sync -j"$(nproc --all)" --force-sync --no-clone-bundle
+          df -h .
+
+      - name: Дерево устройства
+        working-directory: ${{ steps.workspace.outputs.workspace }}
+        run: |
+          DEST="${{ inputs.DEVICE_PATH }}"
+          mkdir -p "$(dirname "$DEST")"
+
+          if [ -f "$GITHUB_WORKSPACE/$DEST/AndroidProducts.mk" ]; then
+            echo "Использую локальное дерево из репозитория: $DEST"
+            rm -rf "$DEST"
+            cp -a "$GITHUB_WORKSPACE/$DEST" "$DEST"
+          else
+            echo "Клонирую готовое дерево: ${{ inputs.DEVICE_TREE_URL }} (${{ inputs.DEVICE_TREE_BRANCH }})"
+            git clone --depth=1 \
+              -b "${{ inputs.DEVICE_TREE_BRANCH }}" \
+              "${{ inputs.DEVICE_TREE_URL }}" \
+              "$DEST"
+          fi
+
+          ls -la "$DEST" | head -n 30
+
+      - name: Swap 12 ГБ
+        uses: pierotofy/set-swap-space@master
+        with:
+          swap-size-gb: 12
+
+      - name: Сборка
+        working-directory: ${{ steps.workspace.outputs.workspace }}
+        run: |
+          set -o pipefail
+          source build/envsetup.sh
+          export ALLOW_MISSING_DEPENDENCIES=true
+
+          lunch "${{ inputs.MAKEFILE_NAME }}-eng"
+          make "${{ inputs.BUILD_TARGET }}image" -j"$(nproc --all)" 2>&1 | tee build.log
+
+          echo "Сборка успешно завершена"
+
+      - name: Собрать артефакты
+        working-directory: ${{ steps.workspace.outputs.workspace }}
+        run: |
+          OUT="out/target/product/${{ inputs.DEVICE_NAME }}"
+          DEST="$GITHUB_WORKSPACE/artifacts"
+          mkdir -p "$DEST"
+
+          if [ -f "$OUT/boot.img" ]; then
+            cp "$OUT/boot.img" "$DEST/twrp-kg5-boot.img"
+          fi
+          if [ -f "$OUT/recovery.img" ]; then
+            cp "$OUT/recovery.img" "$DEST/twrp-kg5-recovery.img"
+          fi
+          if ! ls "$DEST"/*.img >/dev/null 2>&1; then
+            echo "::error::Образы не найдены в $OUT"
+            find "$OUT" -maxdepth 2 -name '*.img' -o -maxdepth 2 -name '*.zip' | head -n 50 || true
+            exit 1
+          fi
+
+          # Дополнительно: пустой vbmeta с отключённой проверкой AVB (--flags 3).
+          # Нужен, чтобы загрузчик принял модифицированный boot.img.
+          # Безопаснее использовать vbmeta, снятый со своего устройства, но этот
+          # файл годится как запасной вариант.
+          AVBTOOL="$(find external/avb -maxdepth 1 -name avbtool | head -n 1)"
+          if [ -n "$AVBTOOL" ]; then
+            python3 "$AVBTOOL" make_vbmeta_image --flags 3 \
+              --output "$DEST/vbmeta-disabled.img" \
+              && echo "vbmeta-disabled.img создан" \
+              || echo "::warning::avbtool не смог создать vbmeta-disabled.img"
+          fi
+
+          cd "$DEST"
+          sha256sum ./*.img > SHA256SUMS.txt
+          ls -lh
+          cat SHA256SUMS.txt
+
+      - name: Загрузить artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: twrp-kg5-${{ github.run_number }}
+          path: artifacts/*
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Лог сборки при ошибке
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-${{ github.run_number }}
+          path: workspace/build.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: GitHub Release
+        if: ${{ inputs.UPLOAD_RELEASE }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: twrp-kg5-${{ github.run_id }}
+          name: "TWRP · Tecno Spark Go 2022 (KG5) · сборка ${{ github.run_number }}"
+          body: |
+            ## TWRP для TECNO KG5 (Spark Go 2022)
+
+            Образ собран из готового дерева устройства
+            `${{ inputs.DEVICE_TREE_URL }}` на манифесте
+            `${{ inputs.MANIFEST_BRANCH }}`.
+
+            ### Файлы
+            - `twrp-kg5-boot.img` — TWRP, прошивается в **boot** (recovery-раздела у KG5 нет);
+            - `vbmeta-disabled.img` — пустой vbmeta с `--flags 3` (отключение проверки AVB);
+            - `SHA256SUMS.txt` — контрольные суммы.
+
+            ### Как прошить (кратко)
+            1. Разблокировать загрузчик, сделать бэкап stock `boot`/`vbmeta` (mtkclient).
+            2. Отключить проверку: `fastboot --disable-verity --disable-verification flash vbmeta_a vbmeta-disabled.img`.
+            3. Узнать активный слот: `fastboot getvar current-slot` (например `a`).
+            4. Прошить TWRP в **неактивный** слот: `fastboot flash boot_b twrp-kg5-boot.img`.
+            5. Переключиться на него: `fastboot --set-active=b` и `fastboot reboot`.
+            6. После работы вернуть сток: `fastboot --set-active=a` и `fastboot reboot`.
+
+            Подробная инструкция — в `docs/FLASHING.md` репозитория.
+        files: artifacts/*
+        fail_on_unmatched_files: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
