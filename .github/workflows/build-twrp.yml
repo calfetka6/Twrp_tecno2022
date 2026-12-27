@@ -300,7 +300,7 @@ jobs:
             6. После работы вернуть сток: `fastboot --set-active=a` и `fastboot reboot`.
 
             Подробная инструкция — в `docs/FLASHING.md` репозитория.
-        files: artifacts/*
-        fail_on_unmatched_files: false
+          files: artifacts/*
+          fail_on_unmatched_files: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
