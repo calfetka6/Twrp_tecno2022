@@ -1,0 +1,188 @@
+# Сборка приложения-установщика TWRP (Windows .exe и Linux-бинарник).
+#
+# Запуск: Actions -> "Installer build (Windows + Linux)" -> Run workflow.
+# По умолчанию публикуется Release с готовыми файлами.
+name: "Installer build (Windows + Linux)"
+
+on:
+  workflow_dispatch:
+    inputs:
+      UPLOAD_RELEASE:
+        description: "Опубликовать Release с бинарниками"
+        required: false
+        type: boolean
+        default: true
+  push:
+    tags:
+      - "installer-v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: installer-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Тесты
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Подготовка Python
+        run: |
+          sudo apt-get update -o Acquire::Retries=3
+          sudo apt-get install -y python3 python3-tk
+
+      - name: Проверка синтаксиса
+        run: python3 -m compileall -q installer
+
+      - name: Unit-тесты
+        env:
+          PYTHONPATH: installer
+        run: python3 -m unittest discover -s installer/tests -v
+
+  linux:
+    name: Linux x86_64
+    needs: test
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Зависимости
+        run: |
+          sudo apt-get update -o Acquire::Retries=3
+          sudo apt-get install -y python3 python3-tk python3-pip python3-dev file
+          python3 -m pip install --upgrade pip
+          python3 -m pip install "pyinstaller>=6.0"
+
+      - name: Сборка бинарника
+        run: |
+          python3 -m PyInstaller \
+            --onefile \
+            --name twrp-installer \
+            --paths installer \
+            --distpath installer/dist \
+            --workpath installer/build \
+            --specpath installer/build \
+            --clean --noconfirm \
+            installer/launcher.py
+
+      - name: Проверка бинарника
+        run: |
+          installer/dist/twrp-installer --version
+          installer/dist/twrp-installer --help > /dev/null
+          file installer/dist/twrp-installer
+
+      - name: Упаковка
+        run: |
+          cd installer/dist
+          tar -czf twrp-installer-linux-x86_64.tar.gz twrp-installer
+          ls -lh
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-linux
+          path: |
+            installer/dist/twrp-installer
+            installer/dist/twrp-installer-linux-x86_64.tar.gz
+          if-no-files-found: error
+          retention-days: 30
+
+  windows:
+    name: Windows x64
+    needs: test
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "pyinstaller>=6.0"
+
+      - name: Сборка exe
+        run: |
+          python -m PyInstaller `
+            --onefile `
+            --name twrp-installer `
+            --paths installer `
+            --distpath installer/dist `
+            --workpath installer/build `
+            --specpath installer/build `
+            --clean --noconfirm `
+            installer/launcher.py
+
+      - name: Проверка exe
+        run: |
+          .\installer\dist\twrp-installer.exe --version
+          .\installer\dist\twrp-installer.exe --help | Select-Object -First 3
+          Get-Item .\installer\dist\twrp-installer.exe | Select-Object Name, Length
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-windows
+          path: installer/dist/twrp-installer.exe
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    name: Release
+    needs: [linux, windows]
+    if: ${{ inputs.UPLOAD_RELEASE || startsWith(github.ref, 'refs/tags/installer-v') }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Скачать артефакты
+        uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+
+      - name: Контрольные суммы
+        run: |
+          cd release
+          ls -lh
+          sha256sum twrp-installer twrp-installer-linux-x86_64.tar.gz twrp-installer.exe > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('installer-{0}', github.run_id) }}
+          name: "TWRP Installer · Windows + Linux"
+          make_latest: "false"
+          body: |
+            ## Приложение-установщик TWRP для TECNO KG5 (Spark Go 2022)
+
+            Автоматическая установка: скачивание образа из релизов, бэкап `boot`/`vbmeta`,
+            отключение проверки AVB, прошивка в неактивный слот A/B и возврат на сток.
+
+            ### Файлы
+            - `twrp-installer.exe` — Windows 10/11 x64 (запуск двойным щелчком, GUI);
+            - `twrp-installer` — Linux x86_64 (Ubuntu 22.04+, Debian 12+, Fedora 36+);
+            - `twrp-installer-linux-x86_64.tar.gz` — то же в архиве;
+            - `SHA256SUMS.txt` — контрольные суммы.
+
+            ### Запуск
+            - Windows: `twrp-installer.exe` (GUI) или `twrp-installer.exe doctor` (CLI);
+            - Linux: `chmod +x twrp-installer && ./twrp-installer`.
+
+            Полная инструкция — `docs/INSTALLER.md` в репозитории.
+          files: release/*
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
